@@ -1263,7 +1263,9 @@ async function processContactSubmission(formType, data) {
     
     // Send notification to admin
     try {
-      const adminEmail = 'pad9742@gmail.com';
+      const adminEmail = ['exhibitor-enquiry', 'visitor-registration', 'delegate-registration'].includes(formType)
+        ? 'pad@maxxmedia.in'
+        : 'pad9742@gmail.com';
       console.log(`📧 Sending admin notification to ${adminEmail}`);
       
       // Generate admin email HTML using the same template - FIXED: Removed "None" from template
