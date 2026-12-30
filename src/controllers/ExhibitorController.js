@@ -632,37 +632,53 @@ class ExhibitorController {
   async deleteExhibitor(req, res) {
     try {
       const { id } = req.params;
-      
-      console.log('Delete exhibitor:', id);
-      
       const modelFactory = require('../models');
+      const database = require('../config/database');
       const Exhibitor = modelFactory.getModel('Exhibitor');
-      
-      const exhibitor = await Exhibitor.findByPk(id);
-      
-      if (!exhibitor) {
+      const sequelize = database.getConnection('mysql');
+
+      const deletedExhibitor = await sequelize.transaction(async (transaction) => {
+        const exhibitor = await Exhibitor.findByPk(id, { transaction });
+        if (!exhibitor) return null;
+
+        // Remove rows with exhibitor foreign keys before deleting the parent.
+        for (const modelName of ['Product', 'Brand', 'Brochure']) {
+          const Model = modelFactory.getModel(modelName);
+          await Model.destroy({ where: { exhibitorId: id }, transaction });
+        }
+
+        const ExhibitorTeam = modelFactory.getModel('ExhibitorTeam');
+        const ExhibitorTeamMember = modelFactory.getModel('ExhibitorTeamMember');
+        const team = await ExhibitorTeam.findOne({ where: { exhibitorId: id }, transaction });
+        if (team) {
+          await ExhibitorTeamMember.destroy({ where: { teamId: team.id }, transaction });
+          await team.destroy({ transaction });
+        }
+
+        await exhibitor.destroy({ transaction });
+        return { email: exhibitor.email };
+      });
+
+      if (!deletedExhibitor) {
         return res.status(404).json({
           success: false,
           error: 'Exhibitor not found'
         });
       }
-      
-      console.log('🗑️ Deleting exhibitor:', exhibitor.email);
-      await exhibitor.destroy();
-      
-      res.json({
+
+      console.log('🗑️ Deleted exhibitor:', deletedExhibitor.email);
+      return res.json({
         success: true,
         message: 'Exhibitor deleted successfully'
       });
     } catch (error) {
       console.error('Delete error:', error);
-      res.status(400).json({
+      return res.status(400).json({
         success: false,
         error: error.message
       });
     }
   }
-
   // BULK UPDATE STATUS
   async bulkUpdateStatus(req, res) {
     try {
