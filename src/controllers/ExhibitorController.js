@@ -642,7 +642,7 @@ class ExhibitorController {
         if (!exhibitor) return null;
 
         // Remove rows with exhibitor foreign keys before deleting the parent.
-        for (const modelName of ['Product', 'Brand', 'Brochure']) {
+        for (const modelName of ['Product', 'Brand', 'Brochure', 'Requirement']) {
           const Model = modelFactory.getModel(modelName);
           await Model.destroy({ where: { exhibitorId: id }, transaction });
         }
