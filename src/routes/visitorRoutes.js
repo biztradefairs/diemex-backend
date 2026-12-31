@@ -20,6 +20,141 @@ const generateOTP = () => {
   return Math.floor(100000 + Math.random() * 900000).toString();
 };
 
+async function saveVisitorAndNotify(req, email, visitorData) {
+  const modelFactory = require('../models');
+  const Exhibitor = modelFactory.getModel('Exhibitor');
+  const Visitor = modelFactory.getModel('Visitor');
+
+  // Find matching exhibitor by ID or company name
+  let exhibitor = null;
+  if (visitorData.exhibitorId) {
+    exhibitor = await Exhibitor.findByPk(visitorData.exhibitorId);
+  }
+  if (!exhibitor && visitorData.company) {
+    exhibitor = await Exhibitor.findOne({
+      where: { company: visitorData.company.trim() }
+    });
+  }
+
+  await ensureVisitorTable(Visitor);
+  const savedVisitor = await Visitor.create({
+    name: visitorData.name.trim(),
+    email: email.toLowerCase().trim(),
+    mobile: visitorData.mobile.trim(),
+    company: (exhibitor?.company || visitorData.company).trim(),
+    designation: visitorData.designation.trim(),
+    address: visitorData.address.trim(),
+    country: visitorData.country.trim(),
+    state: visitorData.state.trim(),
+    city: visitorData.city.trim(),
+    pinCode: (visitorData.pinCode || '').trim(),
+    ipAddress: req.ip || req.headers['x-forwarded-for'] || null,
+    userAgent: req.headers['user-agent'] || null,
+    referrer: req.headers.referer || null,
+    status: 'confirmed',
+    metadata: {
+      exhibitorId: exhibitor?.id || visitorData.exhibitorId || null,
+      source: 'exhibition-directory-connect',
+    },
+  });
+
+  // Send confirmation email to visitor (non-blocking if email fails)
+  const visitorSubject = 'Registration Confirmed - Exhibition';
+  const visitorHtml = `
+    <h2>Registration Confirmed!</h2>
+    <p>Dear ${visitorData.name},</p>
+    <p>Thank you for registering for the exhibition. Your registration has been confirmed.</p>
+    <hr>
+    <h3>Registration Details:</h3>
+    <ul>
+      <li><strong>Name:</strong> ${visitorData.name}</li>
+      <li><strong>Designation:</strong> ${visitorData.designation}</li>
+      <li><strong>Company:</strong> ${savedVisitor.company}</li>
+      <li><strong>Email:</strong> ${email}</li>
+      <li><strong>Mobile:</strong> ${visitorData.mobile}</li>
+      <li><strong>Address:</strong> ${visitorData.address}, ${visitorData.city}, ${visitorData.state}, ${visitorData.country}${visitorData.pinCode ? ` - ${visitorData.pinCode}` : ''}</li>
+    </ul>
+    <hr>
+    <p>We look forward to seeing you at the event!</p>
+    <p>Best regards,<br/>Exhibition Team</p>
+  `;
+
+  emailService.sendEmail(email, visitorSubject, visitorHtml).catch((err) => {
+    console.warn('⚠️ Visitor confirmation email failed:', err.message);
+  });
+
+  if (exhibitor) {
+    const exhibitorSubject = 'New Visitor Registration for Your Exhibition';
+    const exhibitorHtml = `
+      <h2>New Visitor Registration</h2>
+      <p>Dear ${exhibitor.name},</p>
+      <p>A new visitor has registered for your exhibition:</p>
+      <hr>
+      <h3>Visitor Details:</h3>
+      <ul>
+        <li><strong>Name:</strong> ${visitorData.name}</li>
+        <li><strong>Designation:</strong> ${visitorData.designation}</li>
+        <li><strong>Company:</strong> ${savedVisitor.company}</li>
+        <li><strong>Email:</strong> ${email}</li>
+        <li><strong>Mobile:</strong> ${visitorData.mobile}</li>
+      </ul>
+      <hr>
+      <p>Please contact them for further communication.</p>
+      <p>Best regards,<br/>Exhibition Team</p>
+    `;
+
+    emailService.sendEmail(exhibitor.email, exhibitorSubject, exhibitorHtml).catch((err) => {
+      console.warn('⚠️ Exhibitor notification email failed:', err.message);
+    });
+  }
+
+  return savedVisitor;
+}
+
+// Direct visitor registration (without email OTP)
+router.post('/register', [
+  body('email').isEmail().normalizeEmail(),
+  body('name').notEmpty().trim(),
+  body('designation').notEmpty().trim(),
+  body('company').notEmpty().trim(),
+  body('address').notEmpty().trim(),
+  body('country').notEmpty().trim(),
+  body('state').notEmpty().trim(),
+  body('city').notEmpty().trim(),
+  body('pinCode').optional().trim(),
+  body('mobile').notEmpty().trim()
+], async (req, res) => {
+  try {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+      return res.status(400).json({
+        success: false,
+        errors: errors.array()
+      });
+    }
+
+    const { email, ...visitorData } = req.body;
+    const savedVisitor = await saveVisitorAndNotify(req, email, visitorData);
+
+    res.status(201).json({
+      success: true,
+      message: 'Registration completed successfully',
+      data: {
+        id: savedVisitor.id,
+        name: savedVisitor.name,
+        email: savedVisitor.email,
+        company: savedVisitor.company
+      }
+    });
+  } catch (error) {
+    console.error('Error registering visitor:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to complete registration'
+    });
+  }
+});
+
 // Send OTP to visitor email
 router.post('/send-otp', [
   body('email').isEmail().normalizeEmail(),
