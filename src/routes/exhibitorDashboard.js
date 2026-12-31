@@ -1153,4 +1153,79 @@ router.get('/manual', async (req, res) => {
   }
 });
 
+// ==================== CLIENT REGISTRATIONS ====================
+
+router.get('/registrations', async (req, res) => {
+  try {
+    const modelFactory = require('../models');
+    const Exhibitor = modelFactory.getModel('Exhibitor');
+    const Visitor = modelFactory.getModel('Visitor');
+    const { Op } = require('sequelize');
+
+    await Visitor.sync();
+    const exhibitor = await Exhibitor.findByPk(req.user.id, {
+      attributes: ['id', 'company'],
+    });
+
+    if (!exhibitor) {
+      return res.status(404).json({
+        success: false,
+        error: 'Exhibitor not found',
+      });
+    }
+
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 15));
+    const offset = (page - 1) * limit;
+    const search = String(req.query.search || '').trim();
+
+    const exhibitorMatch = [
+      { company: exhibitor.company },
+    ];
+
+    const where = {
+      [Op.and]: [
+        { [Op.or]: exhibitorMatch },
+      ],
+    };
+
+    if (search) {
+      where[Op.and].push({
+        [Op.or]: [
+          { name: { [Op.like]: `%${search}%` } },
+          { email: { [Op.like]: `%${search}%` } },
+          { mobile: { [Op.like]: `%${search}%` } },
+          { designation: { [Op.like]: `%${search}%` } },
+          { city: { [Op.like]: `%${search}%` } },
+        ],
+      });
+    }
+
+    const { count, rows } = await Visitor.findAndCountAll({
+      where,
+      limit,
+      offset,
+      order: [['registeredAt', 'DESC'], ['createdAt', 'DESC']],
+    });
+
+    res.json({
+      success: true,
+      data: rows,
+      company: exhibitor.company,
+      pagination: {
+        total: count,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(count / limit)),
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching exhibitor registrations:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to load client registrations',
+    });
+  }
+});
+
 module.exports = router;

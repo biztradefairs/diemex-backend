@@ -3,6 +3,14 @@ const router = express.Router();
 const emailService = require('../services/EmailService');
 const { body, validationResult } = require('express-validator');
 const { v4: uuidv4 } = require('uuid');
+const { authenticate, authorize } = require('../middleware/auth');
+
+let visitorTableReady = false;
+async function ensureVisitorTable(Visitor) {
+  if (visitorTableReady) return;
+  await Visitor.sync();
+  visitorTableReady = true;
+}
 
 // Store OTPs temporarily (in production, use Redis or database)
 const otpStore = new Map();
@@ -87,7 +95,7 @@ router.post('/verify-otp', [
   body('country').notEmpty().trim(),
   body('state').notEmpty().trim(),
   body('city').notEmpty().trim(),
-  body('pinCode').notEmpty().trim(),
+  body('pinCode').optional().trim(),
   body('mobile').notEmpty().trim()
 ], async (req, res) => {
   try {
@@ -129,16 +137,53 @@ router.post('/verify-otp', [
     // Clear OTP
     otpStore.delete(email);
 
-    // Save visitor registration to database (you'll need to create a Visitor model)
-    // For now, we'll just log and send confirmation emails
+    const modelFactory = require('../models');
+    const Exhibitor = modelFactory.getModel('Exhibitor');
+    const Visitor = modelFactory.getModel('Visitor');
+    const { Op } = require('sequelize');
 
-    console.log('[v0] Registration successful:', {
-      ...visitorData,
-      email,
-      registeredAt: new Date().toISOString()
+    // Find matching exhibitor by ID or company name
+    let exhibitor = null;
+    if (visitorData.exhibitorId) {
+      exhibitor = await Exhibitor.findByPk(visitorData.exhibitorId);
+    }
+    if (!exhibitor && visitorData.company) {
+      exhibitor = await Exhibitor.findOne({
+        where: { company: visitorData.company.trim() }
+      });
+    }
+
+    // Save visitor registration to database
+    await ensureVisitorTable(Visitor);
+    const savedVisitor = await Visitor.create({
+      name: visitorData.name.trim(),
+      email: email.toLowerCase().trim(),
+      mobile: visitorData.mobile.trim(),
+      company: (exhibitor?.company || visitorData.company).trim(),
+      designation: visitorData.designation.trim(),
+      address: visitorData.address.trim(),
+      country: visitorData.country.trim(),
+      state: visitorData.state.trim(),
+      city: visitorData.city.trim(),
+      pinCode: (visitorData.pinCode || '').trim(),
+      ipAddress: req.ip || req.headers['x-forwarded-for'] || null,
+      userAgent: req.headers['user-agent'] || null,
+      referrer: req.headers.referer || null,
+      status: 'confirmed',
+      metadata: {
+        exhibitorId: exhibitor?.id || visitorData.exhibitorId || null,
+        source: 'exhibition-directory-connect',
+      },
     });
 
-    // Send confirmation email to visitor
+    console.log('[v0] Registration saved:', {
+      id: savedVisitor.id,
+      company: savedVisitor.company,
+      email,
+      registeredAt: savedVisitor.registeredAt
+    });
+
+    // Send confirmation email to visitor (non-blocking if email fails)
     const visitorSubject = 'Registration Confirmed - Exhibition';
     const visitorHtml = `
       <h2>Registration Confirmed!</h2>
@@ -149,24 +194,18 @@ router.post('/verify-otp', [
       <ul>
         <li><strong>Name:</strong> ${visitorData.name}</li>
         <li><strong>Designation:</strong> ${visitorData.designation}</li>
-        <li><strong>Company:</strong> ${visitorData.company}</li>
+        <li><strong>Company:</strong> ${savedVisitor.company}</li>
         <li><strong>Email:</strong> ${email}</li>
         <li><strong>Mobile:</strong> ${visitorData.mobile}</li>
-        <li><strong>Address:</strong> ${visitorData.address}, ${visitorData.city}, ${visitorData.state}, ${visitorData.country} - ${visitorData.pinCode}</li>
+        <li><strong>Address:</strong> ${visitorData.address}, ${visitorData.city}, ${visitorData.state}, ${visitorData.country}${visitorData.pinCode ? ` - ${visitorData.pinCode}` : ''}</li>
       </ul>
       <hr>
       <p>We look forward to seeing you at the event!</p>
       <p>Best regards,<br/>Exhibition Team</p>
     `;
 
-    await emailService.sendEmail(email, visitorSubject, visitorHtml);
-
-    // If company name matches an exhibitor, send notification to exhibitor
-    const modelFactory = require('../models');
-    const Exhibitor = modelFactory.getModel('Exhibitor');
-    
-    const exhibitor = await Exhibitor.findOne({
-      where: { company: visitorData.company }
+    emailService.sendEmail(email, visitorSubject, visitorHtml).catch((err) => {
+      console.warn('⚠️ Visitor confirmation email failed:', err.message);
     });
 
     if (exhibitor) {
@@ -180,7 +219,7 @@ router.post('/verify-otp', [
         <ul>
           <li><strong>Name:</strong> ${visitorData.name}</li>
           <li><strong>Designation:</strong> ${visitorData.designation}</li>
-          <li><strong>Company:</strong> ${visitorData.company}</li>
+          <li><strong>Company:</strong> ${savedVisitor.company}</li>
           <li><strong>Email:</strong> ${email}</li>
           <li><strong>Mobile:</strong> ${visitorData.mobile}</li>
         </ul>
@@ -189,16 +228,19 @@ router.post('/verify-otp', [
         <p>Best regards,<br/>Exhibition Team</p>
       `;
 
-      await emailService.sendEmail(exhibitor.email, exhibitorSubject, exhibitorHtml);
+      emailService.sendEmail(exhibitor.email, exhibitorSubject, exhibitorHtml).catch((err) => {
+        console.warn('⚠️ Exhibitor notification email failed:', err.message);
+      });
     }
 
     res.json({
       success: true,
       message: 'Registration completed successfully',
       data: {
-        name: visitorData.name,
-        email: email,
-        company: visitorData.company
+        id: savedVisitor.id,
+        name: savedVisitor.name,
+        email: savedVisitor.email,
+        company: savedVisitor.company
       }
     });
 
@@ -261,6 +303,76 @@ router.post('/resend-otp', [
     res.status(500).json({ 
       success: false, 
       error: 'Failed to resend OTP' 
+    });
+  }
+});
+
+// Admin: Get company-wise visitor registrations (15 per page by default)
+router.get('/admin/registrations', authenticate, authorize(['admin']), async (req, res) => {
+  try {
+    const modelFactory = require('../models');
+    const Visitor = modelFactory.getModel('Visitor');
+    const { Op, Sequelize } = require('sequelize');
+    await ensureVisitorTable(Visitor);
+
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 15));
+    const offset = (page - 1) * limit;
+    const company = String(req.query.company || '').trim();
+    const search = String(req.query.search || '').trim();
+
+    const where = {};
+    if (company && company !== 'all') {
+      where.company = company;
+    }
+    if (search) {
+      where[Op.or] = [
+        { name: { [Op.like]: `%${search}%` } },
+        { email: { [Op.like]: `%${search}%` } },
+        { mobile: { [Op.like]: `%${search}%` } },
+        { company: { [Op.like]: `%${search}%` } },
+        { designation: { [Op.like]: `%${search}%` } },
+        { city: { [Op.like]: `%${search}%` } },
+      ];
+    }
+
+    const [{ count, rows }, companyCounts] = await Promise.all([
+      Visitor.findAndCountAll({
+        where,
+        limit,
+        offset,
+        order: [['registeredAt', 'DESC'], ['createdAt', 'DESC']],
+      }),
+      Visitor.findAll({
+        attributes: [
+          'company',
+          [Sequelize.fn('COUNT', Sequelize.col('id')), 'count'],
+        ],
+        group: ['company'],
+        order: [[Sequelize.literal('count'), 'DESC'], ['company', 'ASC']],
+        raw: true,
+      }),
+    ]);
+
+    res.json({
+      success: true,
+      data: rows,
+      companies: companyCounts.map((item) => ({
+        company: item.company,
+        count: Number(item.count) || 0,
+      })),
+      pagination: {
+        total: count,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(count / limit)),
+      },
+    });
+  } catch (error) {
+    console.error('Error fetching admin visitor registrations:', error);
+    res.status(500).json({
+      success: false,
+      error: 'Failed to load visitor registrations',
     });
   }
 });

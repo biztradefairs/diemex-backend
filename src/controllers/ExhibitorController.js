@@ -65,6 +65,9 @@ class ExhibitorController {
       // Store original password in metadata
       const metadata = {
         originalPassword: originalPassword,
+        country: data.country || '',
+        state: data.state || '',
+        city: data.city || '',
         createdAt: new Date().toISOString(),
         createdBy: req.user?.id || 'system'
       };
@@ -76,6 +79,7 @@ class ExhibitorController {
         company: data.company.trim(),
         password: originalPassword, // This will be hashed by a hook
         phone: data.phone || '',
+        address: data.address || '',
         sector: data.sector || '',
         boothNumber: data.boothNumber || '',
         stallDetails: stallDetails,
@@ -113,7 +117,14 @@ class ExhibitorController {
       response.discount = stallDetails.discount;
       response.gstAmount = stallDetails.gstAmount;
       response.finalAmount = stallDetails.finalAmount;
+      response.amountPaid = stallDetails.amountPaid;
+      response.paymentDate = stallDetails.paymentDate;
+      response.remainingAmount = stallDetails.remainingAmount;
+      response.remainingDueDate = stallDetails.remainingDueDate;
       response.paymentPhases = stallDetails.paymentPhases;
+      response.country = metadata.country || '';
+      response.state = metadata.state || '';
+      response.city = metadata.city || '';
       
       res.status(201).json({
         success: true,
@@ -336,14 +347,20 @@ class ExhibitorController {
       
       const data = exhibitor.toJSON();
       
-      // Get original password from metadata
+      // Get original password and location from metadata
       let originalPassword = null;
+      let country = '';
+      let state = '';
+      let city = '';
       if (data.metadata) {
         try {
           const metadata = typeof data.metadata === 'string' 
             ? JSON.parse(data.metadata) 
             : data.metadata;
           originalPassword = metadata.originalPassword || null;
+          country = metadata.country || '';
+          state = metadata.state || '';
+          city = metadata.city || '';
         } catch (e) {
           console.warn('Failed to parse metadata for:', data.email);
         }
@@ -380,7 +397,14 @@ class ExhibitorController {
       data.discount = stallDetails?.discount ?? 0;
       data.gstAmount = stallDetails?.gstAmount ?? 0;
       data.finalAmount = stallDetails?.finalAmount ?? 0;
+      data.amountPaid = stallDetails?.amountPaid ?? 0;
+      data.paymentDate = stallDetails?.paymentDate || '';
+      data.remainingAmount = stallDetails?.remainingAmount ?? Math.max(0, (stallDetails?.finalAmount ?? 0) - (stallDetails?.amountPaid ?? 0));
+      data.remainingDueDate = stallDetails?.remainingDueDate || '';
       data.paymentPhases = stallDetails?.paymentPhases || [];
+      data.country = country;
+      data.state = state;
+      data.city = city;
       
       res.json({
         success: true,
@@ -424,7 +448,8 @@ class ExhibitorController {
       // Handle stall details update - PRESERVE ALL FIELDS including payment
       if (updateData.stallDetails || updateData.boothSize || updateData.boothType ||
           updateData.boothOpenSides || updateData.boothDimensions || updateData.boothNotes ||
-          updateData.boothPrice || updateData.stallCost !== undefined || updateData.paymentPhases) {
+          updateData.boothPrice || updateData.stallCost !== undefined || updateData.amountPaid !== undefined ||
+          updateData.paymentDate !== undefined || updateData.remainingDueDate !== undefined || updateData.paymentPhases) {
         
         // Get existing stall details or create new
         let stallDetails = exhibitor.stallDetails || {};
@@ -457,7 +482,8 @@ class ExhibitorController {
       }
 
       // Handle metadata update - PRESERVE ORIGINAL PASSWORD
-      if (updateData.metadata || updateData.originalPassword) {
+      if (updateData.metadata || updateData.originalPassword ||
+          updateData.country !== undefined || updateData.state !== undefined || updateData.city !== undefined) {
         let metadata = exhibitor.metadata || {};
         
         // Parse if it's a string
@@ -473,6 +499,9 @@ class ExhibitorController {
         metadata = {
           ...metadata,
           ...updateData.metadata,
+          ...(updateData.country !== undefined ? { country: updateData.country } : {}),
+          ...(updateData.state !== undefined ? { state: updateData.state } : {}),
+          ...(updateData.city !== undefined ? { city: updateData.city } : {}),
           updatedAt: new Date().toISOString()
         };
         

@@ -45,6 +45,11 @@ function buildStallPayment(source = {}, existing = {}) {
     }
   })
 
+  const amountPaid = round2(source.amountPaid ?? existing.amountPaid ?? 0)
+  const paymentDate = source.paymentDate ?? existing.paymentDate ?? ''
+  const remainingAmount = round2(Math.max(0, finalAmount - amountPaid))
+  const remainingDueDate = source.remainingDueDate ?? existing.remainingDueDate ?? ''
+
   return {
     stallCost,
     discount,
@@ -52,6 +57,10 @@ function buildStallPayment(source = {}, existing = {}) {
     gstAmount,
     afterDiscount,
     finalAmount,
+    amountPaid,
+    paymentDate,
+    remainingAmount,
+    remainingDueDate,
     paymentPhases,
   }
 }
