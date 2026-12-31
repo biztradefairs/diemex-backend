@@ -48,7 +48,7 @@ module.exports = (sequelize) => {
       allowNull: true
     },
     sector: {
-      type: DataTypes.STRING(100),
+      type: DataTypes.TEXT,
       allowNull: true
     },
     boothNumber: {

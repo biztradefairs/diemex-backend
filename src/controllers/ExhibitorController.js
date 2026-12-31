@@ -1,6 +1,20 @@
 const exhibitorService = require('../services/ExhibitorService');
 const { buildStallPayment } = require('../utils/stallPayment');
 
+let sectorColumnEnsured = false;
+async function ensureSectorTextColumn() {
+  if (sectorColumnEnsured) return;
+  try {
+    const sequelize = require('../config/database').getConnection('mysql');
+    if (sequelize) {
+      await sequelize.query('ALTER TABLE exhibitors MODIFY COLUMN sector TEXT NULL');
+    }
+    sectorColumnEnsured = true;
+  } catch (err) {
+    console.warn('⚠️ Could not alter exhibitors.sector to TEXT:', err.message);
+  }
+}
+
 class ExhibitorController {
   // CREATE EXHIBITOR
   async createExhibitor(req, res) {
@@ -32,6 +46,7 @@ class ExhibitorController {
       
       const modelFactory = require('../models');
       const Exhibitor = modelFactory.getModel('Exhibitor');
+      await ensureSectorTextColumn();
       
       // Check if email exists
       const existingExhibitor = await Exhibitor.findOne({
@@ -335,6 +350,7 @@ class ExhibitorController {
       
       const modelFactory = require('../models');
       const Exhibitor = modelFactory.getModel('Exhibitor');
+      await ensureSectorTextColumn();
       
       const exhibitor = await Exhibitor.findByPk(id);
       
@@ -430,6 +446,7 @@ class ExhibitorController {
 
       const modelFactory = require('../models');
       const Exhibitor = modelFactory.getModel('Exhibitor');
+      await ensureSectorTextColumn();
 
       const exhibitor = await Exhibitor.findByPk(id);
       if (!exhibitor) {
@@ -740,6 +757,7 @@ class ExhibitorController {
       
       const modelFactory = require('../models');
       const Exhibitor = modelFactory.getModel('Exhibitor');
+      await ensureSectorTextColumn();
       
       const [affectedCount] = await Exhibitor.update(
         { status },
@@ -775,6 +793,7 @@ class ExhibitorController {
       
       const modelFactory = require('../models');
       const Exhibitor = modelFactory.getModel('Exhibitor');
+      await ensureSectorTextColumn();
       const emailService = require('../services/EmailService');
       
       const exhibitor = await Exhibitor.findByPk(id);
