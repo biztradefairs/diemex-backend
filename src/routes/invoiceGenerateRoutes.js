@@ -767,83 +767,102 @@ router.get('/:id/download', authenticateAny, async (req, res) => {
     
     // ================= TABLE =================
     let tableY = currentY + 30;
-    
+    const tableLeft = 50;
+    const tableWidth = 500; // 50..550
+
+    const formatINR = (val) =>
+      `INR ${Number(val || 0).toLocaleString('en-IN', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`;
+
     // Table header background
-    doc.rect(50, tableY, 500, 25).fill('#e0f2fe');
-    
-    // Table headers
+    doc.rect(tableLeft, tableY, tableWidth, 25).fill('#e0f2fe');
+
+    // Table headers (all strictly inside 50..550)
     doc.fillColor('#1e3a8a')
       .font('Helvetica-Bold')
-      .fontSize(9);
-    
-    doc.text('S.No', 55, tableY + 8);
-    doc.text('Description', 90, tableY + 8);
-    doc.text('Qty', 320, tableY + 8, { width: 40, align: 'center' });
-    doc.text('Price (₹)', 360, tableY + 8, { width: 60, align: 'right' });
-    doc.text('Taxable (₹)', 420, tableY + 8, { width: 60, align: 'right' });
-    doc.text('GST (₹)', 475, tableY + 8, { width: 55, align: 'right' });
-    doc.text('Amount (₹)', 525, tableY + 8, { width: 60, align: 'right' });
-    
-    tableY += 25;
-    
+      .fontSize(8.5);
+
+    doc.text('S.No', 55, tableY + 8, { width: 26, lineBreak: false });
+    doc.text('Description', 85, tableY + 8, { width: 185, lineBreak: false });
+    doc.text('Qty', 274, tableY + 8, { width: 36, align: 'center', lineBreak: false });
+    doc.text('Price (INR)', 312, tableY + 8, { width: 58, align: 'right', lineBreak: false });
+    doc.text('Taxable (INR)', 372, tableY + 8, { width: 62, align: 'right', lineBreak: false });
+    doc.text('GST (INR)', 436, tableY + 8, { width: 52, align: 'right', lineBreak: false });
+    doc.text('Amount (INR)', 490, tableY + 8, { width: 56, align: 'right', lineBreak: false });
+
+    tableY += 29;
+
     // Table rows
     doc.font('Helvetica')
       .fillColor('#111827')
-      .fontSize(9);
-    
+      .fontSize(8.5);
+
     items.forEach((item, index) => {
-      const yPos = tableY + index * 20;
+      const desc = item.description || 'N/A';
+      const descH = doc.heightOfString(desc, { width: 185 });
+      const rowH = Math.max(20, descH + 8);
+      const yPos = tableY;
       const qty = item.quantity || 1;
       const price = item.unitPrice || 0;
       const taxable = item.total || (qty * price);
       const gst = taxable * 0.18;
       const total = taxable + gst;
-      
-      doc.text((index + 1).toString(), 55, yPos);
-      doc.text(item.description || 'N/A', 90, yPos, { width: 220 });
-      doc.text(qty.toString(), 320, yPos, { width: 40, align: 'center' });
-      doc.text(formatNumberWithoutCurrency(price), 360, yPos, { width: 60, align: 'right' });
-      doc.text(formatNumberWithoutCurrency(taxable), 420, yPos, { width: 60, align: 'right' });
-      doc.text(formatNumberWithoutCurrency(gst), 475, yPos, { width: 55, align: 'right' });
-      doc.text(formatNumberWithoutCurrency(total), 525, yPos, { width: 60, align: 'right' });
+
+      doc.text((index + 1).toString(), 55, yPos, { width: 26, lineBreak: false });
+      doc.text(desc, 85, yPos, { width: 185 });
+      doc.text(qty.toString(), 274, yPos, { width: 36, align: 'center', lineBreak: false });
+      doc.text(formatNumberWithoutCurrency(price), 312, yPos, { width: 58, align: 'right', lineBreak: false });
+      doc.text(formatNumberWithoutCurrency(taxable), 372, yPos, { width: 62, align: 'right', lineBreak: false });
+      doc.text(formatNumberWithoutCurrency(gst), 436, yPos, { width: 52, align: 'right', lineBreak: false });
+      doc.text(formatNumberWithoutCurrency(total), 490, yPos, { width: 56, align: 'right', lineBreak: false });
+
+      tableY += rowH;
     });
-    
+
+    doc.moveTo(tableLeft, tableY).lineTo(tableLeft + tableWidth, tableY).lineWidth(0.5).stroke('#e5e7eb');
+
     // ================= TOTALS SECTION =================
-    let totalsY = tableY + items.length * 20 + 20;
-    
+    let totalsY = tableY + 18;
+    const totalsLabelX = 340;
+    const totalsLabelW = 112;
+    const totalsValX = 454;
+    const totalsValW = 92; // ends at 546 (inside tableWidth)
+
     doc.fontSize(9)
       .font('Helvetica')
       .fillColor('#374151');
-    
-    const totalsX = 380;
-    
-    doc.text('Total Taxable Value:', totalsX, totalsY);
-    doc.text(formatNumber(totalTaxable), 520, totalsY, { align: 'right' });
-    
+
+    doc.text('Total Taxable Value:', totalsLabelX, totalsY, { width: totalsLabelW, lineBreak: false });
+    doc.text(formatINR(totalTaxable), totalsValX, totalsY, { width: totalsValW, align: 'right', lineBreak: false });
+
     totalsY += 18;
-    
-    doc.text('CGST (9%):', totalsX, totalsY);
-    doc.text(formatNumber(totalCGST), 520, totalsY, { align: 'right' });
-    
+
+    doc.text('CGST (9%):', totalsLabelX, totalsY, { width: totalsLabelW, lineBreak: false });
+    doc.text(formatINR(totalCGST), totalsValX, totalsY, { width: totalsValW, align: 'right', lineBreak: false });
+
     totalsY += 18;
-    
-    doc.text('SGST (9%):', totalsX, totalsY);
-    doc.text(formatNumber(totalSGST), 520, totalsY, { align: 'right' });
-    
+
+    doc.text('SGST (9%):', totalsLabelX, totalsY, { width: totalsLabelW, lineBreak: false });
+    doc.text(formatINR(totalSGST), totalsValX, totalsY, { width: totalsValW, align: 'right', lineBreak: false });
+
     totalsY += 18;
-    
-    doc.text('Total Tax:', totalsX, totalsY);
-    doc.text(formatNumber(totalGST), 520, totalsY, { align: 'right' });
-    
-    totalsY += 25;
-    
+
+    doc.text('Total Tax:', totalsLabelX, totalsY, { width: totalsLabelW, lineBreak: false });
+    doc.text(formatINR(totalGST), totalsValX, totalsY, { width: totalsValW, align: 'right', lineBreak: false });
+
+    totalsY += 22;
+
+    doc.moveTo(totalsLabelX, totalsY - 6).lineTo(totalsValX + totalsValW, totalsY - 6).lineWidth(0.75).stroke('#cbd5e1');
+
     // Grand Total
     doc.font('Helvetica-Bold')
-      .fontSize(12)
+      .fontSize(11)
       .fillColor('#1e3a8a');
-    
-    doc.text('Grand Total:', totalsX, totalsY);
-    doc.text(formatNumber(grandTotal), 520, totalsY, { align: 'right' });
+
+    doc.text('Grand Total:', totalsLabelX, totalsY, { width: totalsLabelW, lineBreak: false });
+    doc.text(formatINR(grandTotal), totalsValX, totalsY, { width: totalsValW, align: 'right', lineBreak: false });
     
     // ================= FOOTER / TERMS =================
     let termsY = totalsY + 50;
