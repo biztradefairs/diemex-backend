@@ -141,6 +141,7 @@ router.post('/:id/application-form/send', authenticate, authorize(['admin']), ap
 router.get('/:id/application-form/pdf', authenticate, authorize(['admin']), applicationFormController.downloadAdminPdf);
 
 router.use('/:id/logo', require('./exhibitorLogo'));
+router.use('/:id/layout-plan', require('./exhibitorLayoutPlan'));
 router.post('/', authenticate, authorize(['admin']), exhibitorController.createExhibitor);
 router.put('/:id', authenticate, authorize(['admin']), exhibitorController.updateExhibitor);
 router.delete('/:id', authenticate, authorize(['admin']), exhibitorController.deleteExhibitor);
